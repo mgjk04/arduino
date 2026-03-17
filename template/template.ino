@@ -1,4 +1,52 @@
 #include <Servo.h>
+
+class Control {
+  private:
+    int dist = 500;
+    unsigned long start_time;
+    unsigned long curr_time;
+    bool is_reverse = false;
+  public:
+    bool is_launch() {
+      this->curr_time = millis();
+      bool within_dist = (this->dist > 2 && this->dist < 30);
+
+      if (within_dist) {
+          // If the timer isn't running yet, start it now
+          if (this->start_time == 0) {
+              this->start_time = this->curr_time;
+          }
+      } else {
+          // If we lose sight of the wall, reset the timer to 'not running'
+          this->start_time = 0;
+      }
+
+      // Check if we have been within distance for at least 4 seconds
+      bool held_for_4s = (this->start_time > 0) && (this->curr_time - this->start_time > 4000);
+
+      // Debugging
+      if (this->start_time > 0) {
+          Serial.print("Holding for: ");
+          Serial.println(this->curr_time - this->start_time);
+      }
+
+      // Return true only if it's been held for 4s, not reversing, etc.
+      return held_for_4s && !this->is_reverse;
+    }
+
+    void update_dist(int dist) {
+      this->dist = dist;
+    }
+
+    bool get_is_reverse() {
+      return this->is_reverse;
+    }
+
+    void set_reverse() {
+      this->is_reverse = true;
+    }
+};
+
 Servo servo;
 const int TRIG_PIN = 13;
 const int ECHO_PIN = 12;
@@ -8,8 +56,8 @@ const int SERVO_PIN = 9;
 const int SECOND_MS = 1000;
 const float SPEED_OF_SOUND = 0.0345;
 const int FINAL_LAUNCH_ANGLE_DEG = 80;
+Control* ctrl = new Control();
 int wall_cnt = 0; //global var to keep track of wall count
-
 
 
 void setup() {
@@ -24,28 +72,20 @@ void setup() {
 }
 
 void loop() {
-  bool IS_REVERSE = wall_cnt > 3; //reverse is defined as seeing wall more than 3 times
-  bool IS_LAUNCH = wall_cnt == 3;
   Serial.println("loop!"); // Debug IO statement
   int dist_cm = calculate_dist(TRIG_PIN, ECHO_PIN, SPEED_OF_SOUND);
   Serial.println(dist_cm);
+  ctrl->update_dist(dist_cm);
 
-  if ( 2 < dist_cm && dist_cm < 30 && !IS_REVERSE ) {
-   ++wall_cnt; // TODO: incr abstsraction lvl later
-    Serial.print("WALL CNT: ");
-    Serial.println(wall_cnt);
-  }
-  if (IS_LAUNCH) {
+  if (ctrl->is_launch()) {
+    ctrl->set_reverse();
     motor_stop(MOTOR_PIN1, MOTOR_PIN2);
-    //do something
     launch_ball(servo, FINAL_LAUNCH_ANGLE_DEG);
     delay(SECOND_MS);
-    // toggle_reverse_state();
     motor_reverse(MOTOR_PIN1, MOTOR_PIN2);
     delay(SECOND_MS / 10);
-    ++wall_cnt;
   } 
-  if(IS_REVERSE) {
+  if(ctrl->get_is_reverse()) {
     motor_reverse(MOTOR_PIN1, MOTOR_PIN2);
   } else {
     motor_forward(MOTOR_PIN1, MOTOR_PIN2);
@@ -61,11 +101,6 @@ float calculate_dist(int trig_pin, int echo_pin, float speed_of_sound) {
   float dist_cm = microsecs * speed_of_sound / 2;
   return dist_cm;
 }
-
-//reverse
-// void toggle_reverse_state(){
-//   IS_REVERSE = true;
-// }
 
 void motor_reverse(int motor_left_pin, int motor_right_pin) {
   digitalWrite(motor_left_pin, HIGH);
@@ -90,3 +125,4 @@ void launch_ball_tinker(int deg) {
 void launch_ball(Servo &servo, int deg) {
   servo.write(deg);
 }
+
